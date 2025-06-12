@@ -1,0 +1,146 @@
+{
+  "info": {
+    "name": "Document API",
+    "_postman_id": "12345678-1234-1234-1234-123456789abc",
+    "description": "CRUD and file upload for Document Metadata",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Upload File",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": ""
+            }
+          ]
+        },
+        "url": {
+          "raw": "http://localhost:8080/api/document/upload",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "8080",
+          "path": ["api", "document", "upload"]
+        }
+      },
+      "response": [
+        {
+          "name": "Upload Response",
+          "originalRequest": {},
+          "status": "OK",
+          "code": 200,
+          "body": "{\n  \"id\": \"665c8c2b99f1a24e0f123456\",\n  \"fileName\": \"sample.pdf\",\n  \"filePath\": \"uploads/sample.pdf\",\n  \"extractedText\": null,\n  \"summary\": null\n}",
+          "header": [{"key": "Content-Type", "value": "application/json"}]
+        }
+      ]
+    },
+    {
+      "name": "Get All Metadata",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:8080/api/document/metadata",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "8080",
+          "path": ["api", "document", "metadata"]
+        }
+      },
+      "response": [
+        {
+          "name": "Get All Metadata Response",
+          "originalRequest": {},
+          "status": "OK",
+          "code": 200,
+          "body": "[\n  {\n    \"id\": \"665c8c2b99f1a24e0f123456\",\n    \"fileName\": \"sample.pdf\",\n    \"filePath\": \"uploads/sample.pdf\",\n    \"extractedText\": null,\n    \"summary\": null\n  }\n]",
+          "header": [{"key": "Content-Type", "value": "application/json"}]
+        }
+      ]
+    },
+    {
+      "name": "Get Metadata by ID",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:8080/api/document/metadata/{{documentId}}",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "8080",
+          "path": ["api", "document", "metadata", "{{documentId}}"]
+        }
+      },
+      "response": [
+        {
+          "name": "Get Metadata by ID Response",
+          "originalRequest": {},
+          "status": "OK",
+          "code": 200,
+          "body": "{\n  \"id\": \"665c8c2b99f1a24e0f123456\",\n  \"fileName\": \"sample.pdf\",\n  \"filePath\": \"uploads/sample.pdf\",\n  \"extractedText\": null,\n  \"summary\": null\n}",
+          "header": [{"key": "Content-Type", "value": "application/json"}]
+        }
+      ]
+    },
+    {
+      "name": "Update Metadata",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"}
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fileName\": \"updated-sample.pdf\",\n  \"extractedText\": \"Updated extracted text.\",\n  \"summary\": \"Updated summary.\"\n}"
+        },
+        "url": {
+          "raw": "http://localhost:8080/api/document/metadata/{{documentId}}",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "8080",
+          "path": ["api", "document", "metadata", "{{documentId}}"]
+        }
+      },
+      "response": [
+        {
+          "name": "Update Metadata Response",
+          "originalRequest": {},
+          "status": "OK",
+          "code": 200,
+          "body": "{\n  \"id\": \"665c8c2b99f1a24e0f123456\",\n  \"fileName\": \"updated-sample.pdf\",\n  \"filePath\": \"uploads/sample.pdf\",\n  \"extractedText\": \"Updated extracted text.\",\n  \"summary\": \"Updated summary.\"\n}",
+          "header": [{"key": "Content-Type", "value": "application/json"}]
+        }
+      ]
+    },
+    {
+      "name": "Delete Metadata",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:8080/api/document/metadata/{{documentId}}",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "8080",
+          "path": ["api", "document", "metadata", "{{documentId}}"]
+        }
+      },
+      "response": [
+        {
+          "name": "Delete Metadata Response",
+          "originalRequest": {},
+          "status": "No Content",
+          "code": 204,
+          "body": "",
+          "header": []
+        }
+      ]
+    }
+  ]
+}
