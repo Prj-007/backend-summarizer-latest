@@ -126,61 +126,101 @@ public class DocumentService {
     }
 
 
-    public String summarizeDocument(String id) {
+//    public String summarizeDocument(String id) {
+//        DocumentMetadata doc = repository.findById(id).orElseThrow();
+//        String summary = summarizeText(doc.getExtractedText());
+//        doc.setSummary(summary);
+//        repository.save(doc);
+//        return summary;
+//    }
+//
+//    private String summarizeText(String text) {
+//        HttpClient client = HttpClient.newHttpClient();
+//        String combinedPrompt =
+//                "Summarize the following text. "
+//                        + "If the text appears to be a software security scan report (for example, a Checkmarx report or similar), then extract and present all key metrics, risk scores, vulnerability data, severity levels, license risks, and package counts. "
+//                        + "Present the output as a clear numbered list, focusing on quantitative data and actionable information. "
+//                        + "If it is not a security report, then summarize the text normally in a concise paragraph or a bullet point list as appropriate:\n\n"
+//                        + text;
+//
+//        JSONObject message = new JSONObject()
+//                .put("role", "user")
+//                .put("content", combinedPrompt);
+//
+//        JSONArray messages = new JSONArray().put(message);
+//
+//        JSONObject payload = new JSONObject()
+//                .put("model", gptModel)
+//                .put("messages", messages)
+//                .put("temperature", 0.5);
+//
+//        HttpRequest request = HttpRequest.newBuilder()
+//                .uri(URI.create("https://api.openai.com/v1/chat/completions"))
+//                .header("Content-Type", "application/json")
+//                .header("Authorization", "Bearer " + OPEN_API_KEY)
+//                .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
+//                .build();
+//
+//        try {
+//            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+//            String responseBody = response.body();
+//            System.out.println("OpenAI API response: " + responseBody);
+//
+//            JSONObject json = new JSONObject(responseBody);
+//
+//            if (json.has("error")) {
+//                throw new RuntimeException("OpenAI API Error: " + json.getJSONObject("error").getString("message"));
+//            }
+//
+//            if (!json.has("choices")) {
+//                throw new RuntimeException("OpenAI API: 'choices' field missing in response.");
+//            }
+//
+//            return json.getJSONArray("choices")
+//                    .getJSONObject(0)
+//                    .getJSONObject("message")
+//                    .getString("content")
+//                    .trim();
+//        } catch (Exception e) {
+//            throw new RuntimeException("Summarization failed", e);
+//        }
+//    }
+
+    public String summarizeWithCohere(String id) {
         DocumentMetadata doc = repository.findById(id).orElseThrow();
-        String summary = summarizeText(doc.getExtractedText());
-        doc.setSummary(summary);
-        repository.save(doc);
-        return summary;
-    }
+        String extractedText = doc.getExtractedText();
 
-    private String summarizeText(String text) {
+        String apiKey = OPEN_API_KEY;
         HttpClient client = HttpClient.newHttpClient();
-        String combinedPrompt =
-                "Summarize the following text. "
-                        + "If the text appears to be a software security scan report (for example, a Checkmarx report or similar), then extract and present all key metrics, risk scores, vulnerability data, severity levels, license risks, and package counts. "
-                        + "Present the output as a clear numbered list, focusing on quantitative data and actionable information. "
-                        + "If it is not a security report, then summarize the text normally in a concise paragraph or a bullet point list as appropriate:\n\n"
-                        + text;
-
-        JSONObject message = new JSONObject()
-                .put("role", "user")
-                .put("content", combinedPrompt);
-
-        JSONArray messages = new JSONArray().put(message);
-
+        String prompt = "Summarize the following text:\n\n" + extractedText;
         JSONObject payload = new JSONObject()
-                .put("model", gptModel)
-                .put("messages", messages)
-                .put("temperature", 0.5);
+                .put("model", "command-r-plus")
+                .put("text", extractedText)
+                .put("prompt", prompt)
+                .put("format", "bullets")
+//                .put("max_tokens", 300)
+                .put("temperature", 1);
 
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create("https://api.openai.com/v1/chat/completions"))
+                .uri(URI.create("https://api.cohere.ai/v1/summarize"))
                 .header("Content-Type", "application/json")
-                .header("Authorization", "Bearer " + OPEN_API_KEY)
+                .header("Authorization", "Bearer " + apiKey)
                 .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
                 .build();
-
         try {
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             String responseBody = response.body();
-            System.out.println("OpenAI API response: " + responseBody);
-
+            System.out.println(responseBody);
             JSONObject json = new JSONObject(responseBody);
-
-            if (json.has("error")) {
-                throw new RuntimeException("OpenAI API Error: " + json.getJSONObject("error").getString("message"));
+            if (json.has("summary")) {
+                doc.setSummary(json.getString("summary"));
+                repository.save(doc);
+                return json.getString("summary");
+            } else if (json.has("message")) {
+                throw new RuntimeException("Cohere API Error: " + json.getString("message"));
+            } else {
+                throw new RuntimeException("No summary found in response.");
             }
-
-            if (!json.has("choices")) {
-                throw new RuntimeException("OpenAI API: 'choices' field missing in response.");
-            }
-
-            return json.getJSONArray("choices")
-                    .getJSONObject(0)
-                    .getJSONObject("message")
-                    .getString("content")
-                    .trim();
         } catch (Exception e) {
             throw new RuntimeException("Summarization failed", e);
         }

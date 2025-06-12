@@ -52,7 +52,8 @@ public class DocumentController {
 
     @PostMapping("/summarize/{id}")
     public ResponseEntity<String> summarize(@PathVariable String id) {
-        return ResponseEntity.ok(documentService.summarizeDocument(id));
+//        return ResponseEntity.ok(documentService.summarizeDocument(id));
+        return ResponseEntity.ok(documentService.summarizeWithCohere(id));
     }
 }
 
