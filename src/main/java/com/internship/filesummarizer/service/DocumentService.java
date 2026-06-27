@@ -4,6 +4,8 @@ import com.internship.filesummarizer.model.DocumentMetadata;
 import com.internship.filesummarizer.repository.DocumentRepository;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,15 +19,13 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
-import java.util.UUID;
-import java.util.stream.Collectors;
+
+
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.URI;
 
 @Service
 public class DocumentService {
@@ -33,11 +33,21 @@ public class DocumentService {
     @Autowired
     private DocumentRepository repository;
 
-    @Value("${cohere.api.key:}")
-    private String cohereApiKey;
+//     @Value("${cohere.api.key}")
+// private String COHERE_API_KEY;
 
-    @Value("${openai.api.key:}")
-    private String openApiKey;
+    // @Value("${openai.api.key}")
+    // private String OPEN_API_KEY;
+
+    // @Value("${gpt.model}")
+    // private String gptModel;
+
+    @Value("${gemini.api.key}")
+private String geminiApiKey;
+
+@Value("${gemini.model}")
+private String geminiModel;
+
 
     private static final String UPLOAD_DIR = "uploads";
 
@@ -47,7 +57,7 @@ public class DocumentService {
     }
 
     public DocumentMetadata getMetadataById(String id) {
-        return repository.findById(id).orElseThrow(() -> new IllegalArgumentException("Document not found: " + id));
+        return repository.findById(id).orElseThrow();
     }
 
     public void deleteMetadata(String id) {
@@ -66,20 +76,16 @@ public class DocumentService {
     // exception handling - runtime and compile time
     public String saveDocument(MultipartFile file) {
         try {
-            if (file == null || file.isEmpty()) {
-                throw new IllegalArgumentException("File is required");
-            }
-
             File dir = new File(UPLOAD_DIR);
             if (!dir.exists()) dir.mkdirs();
 
-            String originalName = file.getOriginalFilename() == null ? "document.txt" : file.getOriginalFilename();
-            String safeName = originalName.replaceAll("[^a-zA-Z0-9._-]", "_");
-            File uploaded = new File(dir, UUID.randomUUID() + "_" + safeName);
-            Files.copy(file.getInputStream(), uploaded.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            File uploaded = new File(dir, file.getOriginalFilename());
+            try (FileOutputStream fos = new FileOutputStream(uploaded)) {
+                fos.write(file.getBytes());
+            }
 
             DocumentMetadata doc = new DocumentMetadata();
-            doc.setFileName(originalName);
+            doc.setFileName(file.getOriginalFilename());
             doc.setFilePath(uploaded.getAbsolutePath());
 
             return repository.save(doc).getId();
@@ -105,7 +111,7 @@ public class DocumentService {
 
 
     public String extractText(String id) {
-        DocumentMetadata doc = getMetadataById(id);
+        DocumentMetadata doc = repository.findById(id).orElseThrow();
 
         String filePath = doc.getFilePath();
         String text;
@@ -196,95 +202,121 @@ public class DocumentService {
 //        }
 //    }
 
-    public String summarizeWithCohere(String id) {
-        DocumentMetadata doc = getMetadataById(id);
-        String extractedText = doc.getExtractedText();
+public String summarizeWithGemini(String id) {
 
-        if (extractedText == null || extractedText.isBlank()) {
-            extractedText = extractText(id);
+    DocumentMetadata doc = repository.findById(id).orElseThrow();
+    String text = doc.getExtractedText();
+
+    HttpClient client = HttpClient.newHttpClient();
+
+    String prompt = "Summarize the following text clearly:\n\n" + text;
+
+    JSONObject part = new JSONObject().put("text", prompt);
+    JSONArray parts = new JSONArray().put(part);
+
+    JSONObject content = new JSONObject()
+            .put("parts", parts);
+
+    JSONArray contents = new JSONArray().put(content);
+
+    JSONObject payload = new JSONObject()
+            .put("contents", contents);
+
+    
+
+       
+
+   String model = geminiModel;
+
+
+
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create(
+    "https://generativelanguage.googleapis.com/v1beta/models/"
+    + model + ":generateContent?key=" + geminiApiKey))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
+    .build();
+
+
+    try {
+
+        HttpResponse<String> response =
+                client.send(request, HttpResponse.BodyHandlers.ofString());
+
+        String body = response.body();
+
+        System.out.println("Gemini raw response:\n" + body);
+
+        JSONObject json = new JSONObject(body);
+
+        if (json.has("error")) {
+            throw new RuntimeException(
+                    "Gemini API Error: "
+                            + json.getJSONObject("error").getString("message"));
         }
 
-        String apiKey = cohereApiKey == null || cohereApiKey.isBlank() ? openApiKey : cohereApiKey;
-        if (apiKey == null || apiKey.isBlank()) {
-            String summary = summarizeLocally(extractedText);
-            doc.setSummary(summary);
-            repository.save(doc);
-            return summary;
-        }
+        String summary = json
+                .getJSONArray("candidates")
+                .getJSONObject(0)
+                .getJSONObject("content")
+                .getJSONArray("parts")
+                .getJSONObject(0)
+                .getString("text");
 
-        HttpClient client = HttpClient.newHttpClient();
-        String prompt = "Summarize the following text:\n\n" + extractedText;
-        JSONObject payload = new JSONObject()
-                .put("model", "command-r-plus")
-                .put("text", extractedText)
-                .put("prompt", prompt)
-                .put("format", "bullets")
-//                .put("max_tokens", 300)
-                .put("temperature", 1);
+        doc.setSummary(summary);
+        repository.save(doc);
 
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create("https://api.cohere.ai/v1/summarize"))
-                .header("Content-Type", "application/json")
-                .header("Authorization", "Bearer " + apiKey)
-                .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
-                .build();
-        try {
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            String responseBody = response.body();
-            System.out.println(responseBody);
-            JSONObject json = new JSONObject(responseBody);
-            if (json.has("summary")) {
-                doc.setSummary(json.getString("summary"));
-                repository.save(doc);
-                return json.getString("summary");
-            } else if (json.has("message")) {
-                throw new RuntimeException("Cohere API Error: " + json.getString("message"));
-            } else {
-                throw new RuntimeException("No summary found in response.");
-            }
-        } catch (Exception e) {
-            String summary = summarizeLocally(extractedText);
-            doc.setSummary(summary);
-            repository.save(doc);
-            return summary;
-        }
+        return summary;
+
+    } catch (Exception e) {
+        throw new RuntimeException("Gemini summarization failed", e);
     }
+}
 
-    private String summarizeLocally(String text) {
-        if (text == null || text.isBlank()) {
-            return "No readable text was found in the document.";
-        }
 
-        String cleaned = text.replaceAll("\\s+", " ").trim();
-        String[] sentences = cleaned.split("(?<=[.!?])\\s+");
-        if (sentences.length <= 3) {
-            return cleaned;
-        }
 
-        Set<String> stopWords = Set.of(
-                "the", "and", "for", "with", "that", "this", "from", "are", "was", "were",
-                "have", "has", "had", "you", "your", "but", "not", "can", "will", "about"
-        );
 
-        var frequencies = Arrays.stream(cleaned.toLowerCase(Locale.ROOT).split("[^a-z0-9]+"))
-                .filter(word -> word.length() > 3)
-                .filter(word -> !stopWords.contains(word))
-                .collect(Collectors.groupingBy(word -> word, Collectors.counting()));
 
-        return Arrays.stream(sentences)
-                .filter(sentence -> !sentence.isBlank())
-                .sorted(Comparator.comparingLong((String sentence) -> scoreSentence(sentence, frequencies)).reversed())
-                .limit(4)
-                .collect(Collectors.toCollection(LinkedHashSet::new))
-                .stream()
-                .map(String::trim)
-                .collect(Collectors.joining("\n\n"));
-    }
+//     public String summarizeWithCohere(String id) {
+//         DocumentMetadata doc = repository.findById(id).orElseThrow();
+//         String extractedText = doc.getExtractedText();
 
-    private long scoreSentence(String sentence, java.util.Map<String, Long> frequencies) {
-        return Arrays.stream(sentence.toLowerCase(Locale.ROOT).split("[^a-z0-9]+"))
-                .mapToLong(word -> frequencies.getOrDefault(word, 0L))
-                .sum();
-    }
+//         String apiKey = COHERE_API_KEY;
+//         HttpClient client = HttpClient.newHttpClient();
+//         String prompt = "Summarize the following text:\n\n" + extractedText;
+//         JSONObject payload = new JSONObject()
+//                 .put("model", "command-r-plus")
+//                 .put("text", extractedText)
+//                 .put("prompt", prompt)
+//                 .put("format", "bullets")
+// //                .put("max_tokens", 300)
+//                 .put("temperature", 1);
+
+//         HttpRequest request = HttpRequest.newBuilder()
+//                 .uri(URI.create("https://api.cohere.ai/v1/summarize"))
+//                 .header("Content-Type", "application/json")
+//                 .header("Authorization", "Bearer " + apiKey)
+//                 .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
+//                 .build();
+//         try {
+//             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+//             String responseBody = response.body();
+//             System.out.println(responseBody);
+//             JSONObject json = new JSONObject(responseBody);
+//             if (json.has("summary")) {
+//                 doc.setSummary(json.getString("summary"));
+//                 repository.save(doc);
+//                 return json.getString("summary");
+//             } else if (json.has("message")) {
+//                 throw new RuntimeException("Cohere API Error: " + json.getString("message"));
+//             } else {
+//                 throw new RuntimeException("No summary found in response.");
+//             }
+//         } catch (Exception e) {
+//             throw new RuntimeException("Summarization failed", e);
+//         }
+//     }
 
 }
+
