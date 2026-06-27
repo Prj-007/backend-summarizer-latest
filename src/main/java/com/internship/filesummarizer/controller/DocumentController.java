@@ -17,6 +17,11 @@ public class DocumentController {
     @Autowired
     private DocumentService documentService;
 
+    @GetMapping("/health")
+    public ResponseEntity<String> health() {
+        return ResponseEntity.ok("Document summarizer API is healthy");
+    }
+
     @GetMapping("/metadata")
     public List<DocumentMetadata> getAllMetadata() {
         return documentService.getAllMetadata();
@@ -56,4 +61,3 @@ public class DocumentController {
         return ResponseEntity.ok(documentService.summarizeWithCohere(id));
     }
 }
-

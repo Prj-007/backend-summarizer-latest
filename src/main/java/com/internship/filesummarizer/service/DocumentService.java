@@ -5,8 +5,6 @@ import com.internship.filesummarizer.repository.DocumentRepository;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.json.JSONObject;
-import org.json.JSONArray;
-import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -19,7 +17,15 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class DocumentService {
@@ -27,11 +33,11 @@ public class DocumentService {
     @Autowired
     private DocumentRepository repository;
 
-    @Value("${openai.api.key}")
-    private String OPEN_API_KEY;
+    @Value("${cohere.api.key:}")
+    private String cohereApiKey;
 
-    @Value("${gpt.model}")
-    private String gptModel;
+    @Value("${openai.api.key:}")
+    private String openApiKey;
 
     private static final String UPLOAD_DIR = "uploads";
 
@@ -41,7 +47,7 @@ public class DocumentService {
     }
 
     public DocumentMetadata getMetadataById(String id) {
-        return repository.findById(id).orElseThrow();
+        return repository.findById(id).orElseThrow(() -> new IllegalArgumentException("Document not found: " + id));
     }
 
     public void deleteMetadata(String id) {
@@ -60,16 +66,20 @@ public class DocumentService {
     // exception handling - runtime and compile time
     public String saveDocument(MultipartFile file) {
         try {
+            if (file == null || file.isEmpty()) {
+                throw new IllegalArgumentException("File is required");
+            }
+
             File dir = new File(UPLOAD_DIR);
             if (!dir.exists()) dir.mkdirs();
 
-            File uploaded = new File(dir, file.getOriginalFilename());
-            try (FileOutputStream fos = new FileOutputStream(uploaded)) {
-                fos.write(file.getBytes());
-            }
+            String originalName = file.getOriginalFilename() == null ? "document.txt" : file.getOriginalFilename();
+            String safeName = originalName.replaceAll("[^a-zA-Z0-9._-]", "_");
+            File uploaded = new File(dir, UUID.randomUUID() + "_" + safeName);
+            Files.copy(file.getInputStream(), uploaded.toPath(), StandardCopyOption.REPLACE_EXISTING);
 
             DocumentMetadata doc = new DocumentMetadata();
-            doc.setFileName(file.getOriginalFilename());
+            doc.setFileName(originalName);
             doc.setFilePath(uploaded.getAbsolutePath());
 
             return repository.save(doc).getId();
@@ -95,7 +105,7 @@ public class DocumentService {
 
 
     public String extractText(String id) {
-        DocumentMetadata doc = repository.findById(id).orElseThrow();
+        DocumentMetadata doc = getMetadataById(id);
 
         String filePath = doc.getFilePath();
         String text;
@@ -187,10 +197,21 @@ public class DocumentService {
 //    }
 
     public String summarizeWithCohere(String id) {
-        DocumentMetadata doc = repository.findById(id).orElseThrow();
+        DocumentMetadata doc = getMetadataById(id);
         String extractedText = doc.getExtractedText();
 
-        String apiKey = OPEN_API_KEY;
+        if (extractedText == null || extractedText.isBlank()) {
+            extractedText = extractText(id);
+        }
+
+        String apiKey = cohereApiKey == null || cohereApiKey.isBlank() ? openApiKey : cohereApiKey;
+        if (apiKey == null || apiKey.isBlank()) {
+            String summary = summarizeLocally(extractedText);
+            doc.setSummary(summary);
+            repository.save(doc);
+            return summary;
+        }
+
         HttpClient client = HttpClient.newHttpClient();
         String prompt = "Summarize the following text:\n\n" + extractedText;
         JSONObject payload = new JSONObject()
@@ -222,9 +243,48 @@ public class DocumentService {
                 throw new RuntimeException("No summary found in response.");
             }
         } catch (Exception e) {
-            throw new RuntimeException("Summarization failed", e);
+            String summary = summarizeLocally(extractedText);
+            doc.setSummary(summary);
+            repository.save(doc);
+            return summary;
         }
     }
 
-}
+    private String summarizeLocally(String text) {
+        if (text == null || text.isBlank()) {
+            return "No readable text was found in the document.";
+        }
 
+        String cleaned = text.replaceAll("\\s+", " ").trim();
+        String[] sentences = cleaned.split("(?<=[.!?])\\s+");
+        if (sentences.length <= 3) {
+            return cleaned;
+        }
+
+        Set<String> stopWords = Set.of(
+                "the", "and", "for", "with", "that", "this", "from", "are", "was", "were",
+                "have", "has", "had", "you", "your", "but", "not", "can", "will", "about"
+        );
+
+        var frequencies = Arrays.stream(cleaned.toLowerCase(Locale.ROOT).split("[^a-z0-9]+"))
+                .filter(word -> word.length() > 3)
+                .filter(word -> !stopWords.contains(word))
+                .collect(Collectors.groupingBy(word -> word, Collectors.counting()));
+
+        return Arrays.stream(sentences)
+                .filter(sentence -> !sentence.isBlank())
+                .sorted(Comparator.comparingLong((String sentence) -> scoreSentence(sentence, frequencies)).reversed())
+                .limit(4)
+                .collect(Collectors.toCollection(LinkedHashSet::new))
+                .stream()
+                .map(String::trim)
+                .collect(Collectors.joining("\n\n"));
+    }
+
+    private long scoreSentence(String sentence, java.util.Map<String, Long> frequencies) {
+        return Arrays.stream(sentence.toLowerCase(Locale.ROOT).split("[^a-z0-9]+"))
+                .mapToLong(word -> frequencies.getOrDefault(word, 0L))
+                .sum();
+    }
+
+}
