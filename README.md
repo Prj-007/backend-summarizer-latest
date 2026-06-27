@@ -11,6 +11,13 @@ Spring Boot backend for uploading text/PDF documents, extracting text, and gener
 - Optional Cohere integration through `COHERE_API_KEY`.
 - CORS enabled for frontend integration.
 
+## Live Deployment
+
+- Backend API: https://backend-summarizer-latest.onrender.com
+- Frontend app: https://frontend-summarizer.onrender.com
+- Backend repository: https://github.com/Prj-007/backend-summarizer-latest
+- Frontend repository: https://github.com/Prj-007/frontend-summarizer
+
 ## Local Run
 
 ```bash
