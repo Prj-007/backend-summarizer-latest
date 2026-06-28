@@ -13,8 +13,8 @@ Spring Boot backend for uploading text/PDF documents, extracting text, and gener
 
 ## Live Deployment
 
+- App: https://frontend-summarizer-gh.vercel.app
 - Backend API: https://backend-summarizer-latest.onrender.com
-- Frontend app: https://frontend-summarizer.onrender.com
 - Backend repository: https://github.com/Prj-007/backend-summarizer-latest
 - Frontend repository: https://github.com/Prj-007/frontend-summarizer
 
